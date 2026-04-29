@@ -12,8 +12,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
     @Published private(set) var lastMixedAudioURL: URL?
     @Published private(set) var currentFolderURL: URL?
 
-    private let engine = AVAudioEngine()
-    private var microphoneSink: AudioFileSink?
+    private let microphoneCapture = MicrophoneCapture()
     private var micURL: URL?
     nonisolated(unsafe) private var systemURL: URL?
     private var stream: SCStream?
@@ -37,7 +36,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
         lastMixedAudioURL = nil
 
         do {
-            try startMicrophone(to: micURL!)
+            try microphoneCapture.start(to: micURL!)
             try await startSystemAudio(to: systemURL!)
         } catch {
             await cleanupPartialRecording()
@@ -58,10 +57,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
         status = "Stopping recording…"
         isRecording = false
 
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        let stoppedMicrophoneSink = microphoneSink
-        microphoneSink = nil
+        let microphoneWriteError = microphoneCapture.stop()
 
         if let stream {
             try? await stream.stopCapture()
@@ -69,7 +65,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
         }
 
         let systemFinishedURL = try await finishSystemWriter()
-        if let error = stoppedMicrophoneSink?.lastError {
+        if let error = microphoneWriteError {
             throw RecorderError.microphoneWriteFailed(error.localizedDescription)
         }
         let finalURL = (currentFolderURL ?? Self.recordingsBaseFolder()).appendingPathComponent("meeting-mixed.m4a")
@@ -81,9 +77,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
     }
 
     private func cleanupPartialRecording() async {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        microphoneSink = nil
+        microphoneCapture.cancel()
         if let stream {
             try? await stream.stopCapture()
             self.stream = nil
@@ -97,18 +91,6 @@ final class MeetingRecorder: NSObject, ObservableObject {
         systemURL = nil
         currentFolderURL = nil
         status = "Recording setup failed; cleaned up partial capture."
-    }
-
-    private func startMicrophone(to url: URL) throws {
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        let sink = try AudioFileSink(url: url, settings: format.settings)
-        microphoneSink = sink
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
-            try? sink.write(buffer)
-        }
-        engine.prepare()
-        try engine.start()
     }
 
     private func startSystemAudio(to url: URL) async throws {

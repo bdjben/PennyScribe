@@ -89,6 +89,14 @@ final class MeetingScribeCoreTests: XCTestCase {
         XCTAssertNil(sink.lastError)
     }
 
+    func testMeetingRecorderDoesNotInstallRealtimeMicrophoneTapInsideMainActorType() throws {
+        let recorderSource = try Self.projectFile("Sources/MeetingScribe/MeetingRecorder.swift")
+        let microphoneCaptureSource = try Self.projectFile("Sources/MeetingScribeCore/MicrophoneCapture.swift")
+
+        XCTAssertFalse(recorderSource.contains("installTap("), "AVAudioEngine tap closures must not be lexically created inside the @MainActor MeetingRecorder type.")
+        XCTAssertTrue(microphoneCaptureSource.contains("installTap("), "The microphone tap should be isolated in the non-actor MicrophoneCapture implementation.")
+    }
+
     private static func writeSilentCAF(to url: URL) throws {
         let sampleRate = 44_100.0
         let channels: AVAudioChannelCount = 1
@@ -103,5 +111,11 @@ final class MeetingScribeCoreTests: XCTestCase {
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount)!
         buffer.frameLength = frameCount
         return buffer
+    }
+
+    private static func projectFile(_ relativePath: String) throws -> String {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let url = root.appendingPathComponent(relativePath)
+        return try String(contentsOf: url, encoding: .utf8)
     }
 }
