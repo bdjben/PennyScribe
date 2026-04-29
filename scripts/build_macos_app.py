@@ -9,7 +9,7 @@ from pathlib import Path
 
 PRODUCT = "MeetingScribe"
 BUNDLE_ID = "studio.bdjben.meetingscribe"
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 DMG_NAME = "MeetingScribe-macOS.dmg"
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"

@@ -27,11 +27,7 @@ public final class OpenAIClient: @unchecked Sendable {
     }
 
     public func transcribe(audioURL: URL, apiKey: String) async throws -> TranscriptionResult {
-        let form = try MultipartFormData()
-            .addingField(name: "model", value: "gpt-4o-transcribe-diarize")
-            .addingField(name: "response_format", value: "json")
-            .addingFile(name: "file", fileURL: audioURL, contentType: Self.contentType(for: audioURL))
-            .finalized()
+        let form = try Self.transcriptionForm(audioURL: audioURL)
 
         var request = URLRequest(url: baseURL.appendingPathComponent("audio/transcriptions"))
         request.httpMethod = "POST"
@@ -42,6 +38,15 @@ public final class OpenAIClient: @unchecked Sendable {
         let (data, response) = try await session.upload(for: request, from: form.body)
         try Self.validate(response: response, data: data)
         return try TranscriptionResult.parse(data)
+    }
+
+    public static func transcriptionForm(audioURL: URL) throws -> MultipartFormData.FinalizedForm {
+        try MultipartFormData()
+            .addingField(name: "model", value: "gpt-4o-transcribe-diarize")
+            .addingField(name: "response_format", value: "json")
+            .addingField(name: "chunking_strategy", value: "auto")
+            .addingFile(name: "file", fileURL: audioURL, contentType: Self.contentType(for: audioURL))
+            .finalized()
     }
 
     public func summarize(transcript: String, model: SummaryModel, apiKey: String) async throws -> String {

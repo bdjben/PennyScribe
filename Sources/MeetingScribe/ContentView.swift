@@ -1,3 +1,4 @@
+import AppKit
 import MeetingScribeCore
 import SwiftUI
 
@@ -13,6 +14,8 @@ struct ContentView: View {
     @State private var workflowStatus = "Add/select an OpenAI API key, record, then transcribe + summarize."
     @State private var isWorking = false
     @State private var errorMessage: String?
+    @State private var sessions: [RecordingSession] = []
+    @State private var selectedSessionID: String?
 
     var body: some View {
         NavigationSplitView {
@@ -21,6 +24,7 @@ struct ContentView: View {
         } detail: {
             mainPanel
         }
+        .onAppear(perform: refreshSessions)
     }
 
     private var keySidebar: some View {
@@ -64,6 +68,9 @@ struct ContentView: View {
                 }
             }
 
+            Divider()
+            pastMeetingsSidebar
+
             Spacer()
 
             Text("Keys are stored in macOS Keychain. Only labels are stored in app preferences.")
@@ -71,6 +78,53 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(20)
+    }
+
+    private var pastMeetingsSidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Past Meetings")
+                    .font(.headline)
+                Spacer()
+                Button {
+                    refreshSessions()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help("Refresh saved meetings")
+            }
+
+            if sessions.isEmpty {
+                Text("Saved recordings, transcripts, and summaries will appear here after your first completed run.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("Saved meeting", selection: $selectedSessionID) {
+                    Text("Choose…").tag(Optional<String>.none)
+                    ForEach(sessions) { session in
+                        Text(session.hasSavedOutputs ? session.displayName : "\(session.displayName) (recording only)")
+                            .tag(Optional(session.id))
+                    }
+                }
+
+                HStack {
+                    Button {
+                        loadSelectedSession()
+                    } label: {
+                        Label("Load", systemImage: "doc.text")
+                    }
+                    .disabled(selectedSession()?.hasSavedOutputs != true)
+
+                    Button {
+                        revealSelectedSession()
+                    } label: {
+                        Label("Finder", systemImage: "folder")
+                    }
+                    .disabled(selectedSessionID == nil)
+                }
+            }
+        }
     }
 
     private var mainPanel: some View {
@@ -183,6 +237,41 @@ struct ContentView: View {
         }
     }
 
+    private func refreshSessions() {
+        do {
+            sessions = try RecordingSessionStore.listRecordingSessions()
+            if let selectedSessionID, !sessions.contains(where: { $0.id == selectedSessionID }) {
+                self.selectedSessionID = nil
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not load saved meetings: \(error.localizedDescription)"
+        }
+    }
+
+    private func selectedSession() -> RecordingSession? {
+        guard let selectedSessionID else { return nil }
+        return sessions.first { $0.id == selectedSessionID }
+    }
+
+    private func loadSelectedSession() {
+        guard let session = selectedSession() else { return }
+        do {
+            let outputs = try RecordingSessionStore.loadOutputs(for: session)
+            transcript = outputs.transcript
+            summary = outputs.summary
+            errorMessage = nil
+            workflowStatus = "Loaded saved meeting: \(session.folderURL.path)"
+        } catch {
+            errorMessage = "Could not load saved meeting: \(error.localizedDescription)"
+        }
+    }
+
+    private func revealSelectedSession() {
+        guard let session = selectedSession() else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([session.folderURL])
+    }
+
     private func addKey() {
         do {
             try keyStore.addProfile(name: newKeyName, apiKey: newAPIKey)
@@ -218,6 +307,7 @@ struct ContentView: View {
         errorMessage = nil
         do {
             let url = try await recorder.stop()
+            refreshSessions()
             workflowStatus = "Saved mixed audio: \(url.path)"
         } catch {
             errorMessage = error.localizedDescription
@@ -236,12 +326,19 @@ struct ContentView: View {
             let apiClient = OpenAIClient()
             isWorking = true
             errorMessage = nil
+            transcript = ""
+            summary = ""
             workflowStatus = "Uploading audio to OpenAI transcription…"
             let transcription = try await apiClient.transcribe(audioURL: audioURL, apiKey: key)
             transcript = transcription.detailText
             workflowStatus = "Transcription complete. Summarizing with \(model.displayName)…"
             summary = try await apiClient.summarize(transcript: transcription.detailText, model: model, apiKey: key)
-            workflowStatus = "Complete. Transcript and summary are editable/copyable."
+            if let session = recorder.lastSession {
+                try RecordingSessionStore.saveOutputs(transcript: transcript, summary: summary, for: session)
+                selectedSessionID = session.id
+            }
+            refreshSessions()
+            workflowStatus = "Complete. Transcript and summary are saved in the meeting folder and are editable/copyable here."
             isWorking = false
         } catch {
             isWorking = false

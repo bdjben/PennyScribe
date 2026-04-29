@@ -29,13 +29,15 @@ The app can store multiple OpenAI API keys. Key labels are stored in app prefere
 
 ```bash
 swift test
-python3 scripts/build_macos_app.py --sign-identity 'Developer ID Application: Benjamin Badejo (6VFF5BZWJU)'
-xcrun notarytool submit dist/MeetingScribe-macOS.dmg --keychain-profile whatsapp-collector-notary --wait
+python3 scripts/build_macos_app.py --sign-identity '[REDACTED]'
+xcrun notarytool submit dist/MeetingScribe-macOS.dmg --keychain-profile [REDACTED] --wait
 xcrun stapler staple dist/MeetingScribe-macOS.dmg
 ```
 
 ## Notes
 
 - Audio is recorded locally first under `~/Documents/MeetingScribe Recordings/`.
+- Each meeting folder and generated file is timestamped, e.g. `MeetingScribe-2026-04-30-013000-mixed.m4a`.
+- Completed transcripts and summaries are saved next to the mixed audio as timestamped `.txt` and `.md` files and can be reloaded from the Past Meetings section in the app sidebar.
 - Transcription and summarization send the mixed audio/transcript to OpenAI using the selected API key.
-- The app sends `gpt-4o-transcribe-diarize` to the OpenAI audio transcription endpoint and sends the selected GPT model ID to the Responses API.
+- The app sends `gpt-4o-transcribe-diarize` with `chunking_strategy=auto` to the OpenAI audio transcription endpoint and sends the selected GPT model ID to the Responses API.

@@ -20,22 +20,99 @@ final class MeetingScribeCoreTests: XCTestCase {
         XCTAssertTrue(prompt.contains("Risks / blockers"))
     }
 
-    func testMultipartFormDataContainsFileAndFields() throws {
+    func testTranscriptionFormIncludesRequiredDiarizationChunkingStrategy() throws {
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString + ".m4a")
         try Data("audio".utf8).write(to: tmp)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        let form = try MultipartFormData()
-            .addingField(name: "model", value: "gpt-4o-transcribe-diarize")
-            .addingFile(name: "file", fileURL: tmp, contentType: "audio/mp4")
-            .finalized()
+        let form = try OpenAIClient.transcriptionForm(audioURL: tmp)
 
         let body = String(decoding: form.body, as: UTF8.self)
         XCTAssertTrue(form.contentType.contains("multipart/form-data; boundary="))
         XCTAssertTrue(body.contains("name=\"model\""))
         XCTAssertTrue(body.contains("gpt-4o-transcribe-diarize"))
+        XCTAssertTrue(body.contains("name=\"response_format\""))
+        XCTAssertTrue(body.contains("json"))
+        XCTAssertTrue(body.contains("name=\"chunking_strategy\""))
+        XCTAssertTrue(body.contains("auto"))
         XCTAssertTrue(body.contains("name=\"file\""))
         XCTAssertTrue(body.contains("audio"))
+    }
+
+    func testRecordingSessionUsesTimestampedFolderAndFileNames() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let date = Date(timeIntervalSince1970: 1_775_000_529)
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+
+        let session = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: date, timeZone: TimeZone(secondsFromGMT: 0)!)
+
+        XCTAssertEqual(session.baseName, "MeetingScribe-2026-03-31-234209")
+        XCTAssertEqual(session.folderURL.lastPathComponent, "MeetingScribe-2026-03-31-234209")
+        XCTAssertEqual(session.microphoneURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-microphone.caf")
+        XCTAssertEqual(session.systemAudioURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-system.m4a")
+        XCTAssertEqual(session.mixedAudioURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-mixed.m4a")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.folderURL.path))
+    }
+
+    func testRecordingSessionStorePersistsAndReloadsTranscriptAndSummary() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let date = Date(timeIntervalSince1970: 1_775_000_529)
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+
+        let session = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: date, timeZone: TimeZone(secondsFromGMT: 0)!)
+        try RecordingSessionStore.saveOutputs(transcript: "Speaker 1: hello", summary: "# Summary", for: session)
+        let outputs = try RecordingSessionStore.loadOutputs(for: session)
+        let sessions = try RecordingSessionStore.listSessions(baseFolder: baseFolder)
+
+        XCTAssertEqual(outputs.transcript, "Speaker 1: hello")
+        XCTAssertEqual(outputs.summary, "# Summary")
+        XCTAssertEqual(session.transcriptURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-transcript.txt")
+        XCTAssertEqual(session.summaryURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-summary.md")
+        XCTAssertEqual(sessions.map(\.baseName), ["MeetingScribe-2026-03-31-234209"])
+    }
+
+    func testRecordingSessionStoreThrowsWhenSavedOutputsAreMissing() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+        let session = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: Date(timeIntervalSince1970: 1_775_000_529), timeZone: TimeZone(secondsFromGMT: 0)!)
+
+        XCTAssertThrowsError(try RecordingSessionStore.loadOutputs(for: session))
+    }
+
+    func testRecordingSessionStoreDoesNotListSessionsWithoutSavedOutputs() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+        _ = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: Date(timeIntervalSince1970: 1_775_000_529), timeZone: TimeZone(secondsFromGMT: 0)!)
+
+        XCTAssertEqual(try RecordingSessionStore.listSessions(baseFolder: baseFolder), [])
+    }
+
+    func testRecordingSessionStoreListsCompletedSessionsSeparatelyFromRecordingFolders() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+        let incomplete = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: Date(timeIntervalSince1970: 1_775_000_529), timeZone: TimeZone(secondsFromGMT: 0)!)
+        let complete = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: Date(timeIntervalSince1970: 1_775_000_530), timeZone: TimeZone(secondsFromGMT: 0)!)
+        try RecordingSessionStore.saveOutputs(transcript: "done", summary: "summary", for: complete)
+
+        XCTAssertEqual(try RecordingSessionStore.listSessions(baseFolder: baseFolder).map(\.baseName), [complete.baseName])
+        XCTAssertTrue(try RecordingSessionStore.listRecordingSessions(baseFolder: baseFolder).map(\.baseName).contains(incomplete.baseName))
+        XCTAssertTrue(try RecordingSessionStore.listRecordingSessions(baseFolder: baseFolder).map(\.baseName).contains(complete.baseName))
+    }
+
+    func testRecordingSessionStoreListsLegacyTimestampOnlySavedOutputs() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let legacyFolder = baseFolder.appendingPathComponent("2026-03-31-234209", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+        try FileManager.default.createDirectory(at: legacyFolder, withIntermediateDirectories: true)
+        try "legacy transcript".write(to: legacyFolder.appendingPathComponent("2026-03-31-234209-transcript.txt"), atomically: true, encoding: .utf8)
+        try "legacy summary".write(to: legacyFolder.appendingPathComponent("2026-03-31-234209-summary.md"), atomically: true, encoding: .utf8)
+
+        let sessions = try RecordingSessionStore.listSessions(baseFolder: baseFolder)
+        let outputs = try RecordingSessionStore.loadOutputs(for: sessions[0])
+
+        XCTAssertEqual(sessions.map(\.baseName), ["2026-03-31-234209"])
+        XCTAssertEqual(outputs.transcript, "legacy transcript")
+        XCTAssertEqual(outputs.summary, "legacy summary")
     }
 
     func testTranscriptionParserAcceptsOutputTextAndSegments() throws {

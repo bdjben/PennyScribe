@@ -4,6 +4,14 @@ import Foundation
 import MeetingScribeCore
 @preconcurrency import ScreenCaptureKit
 
+private final class AssetWriterBox: @unchecked Sendable {
+    let writer: AVAssetWriter
+
+    init(_ writer: AVAssetWriter) {
+        self.writer = writer
+    }
+}
+
 @MainActor
 final class MeetingRecorder: NSObject, ObservableObject {
     @Published private(set) var isRecording = false
@@ -11,8 +19,10 @@ final class MeetingRecorder: NSObject, ObservableObject {
     @Published private(set) var status = "Ready"
     @Published private(set) var lastMixedAudioURL: URL?
     @Published private(set) var currentFolderURL: URL?
+    @Published private(set) var lastSession: RecordingSession?
 
     private let microphoneCapture = MicrophoneCapture()
+    private var currentSession: RecordingSession?
     private var micURL: URL?
     nonisolated(unsafe) private var systemURL: URL?
     private var stream: SCStream?
@@ -29,11 +39,13 @@ final class MeetingRecorder: NSObject, ObservableObject {
         try await requestMicrophoneAccess()
         requestScreenCaptureAccessIfNeeded()
 
-        let folder = try Self.createRecordingFolder()
-        currentFolderURL = folder
-        micURL = folder.appendingPathComponent("microphone.caf")
-        systemURL = folder.appendingPathComponent("system.m4a")
+        let session = try RecordingSessionStore.createSessionFolder()
+        currentSession = session
+        currentFolderURL = session.folderURL
+        micURL = session.microphoneURL
+        systemURL = session.systemAudioURL
         lastMixedAudioURL = nil
+        lastSession = nil
 
         do {
             try microphoneCapture.start(to: micURL!)
@@ -68,10 +80,12 @@ final class MeetingRecorder: NSObject, ObservableObject {
         if let error = microphoneWriteError {
             throw RecorderError.microphoneWriteFailed(error.localizedDescription)
         }
-        let finalURL = (currentFolderURL ?? Self.recordingsBaseFolder()).appendingPathComponent("meeting-mixed.m4a")
+        guard let session = currentSession else { throw RecorderError.notRecording }
+        let finalURL = session.mixedAudioURL
         status = "Mixing microphone + system tracks…"
         try await AudioMixer.mix(microphoneURL: micURL, systemURL: systemFinishedURL, outputURL: finalURL)
         lastMixedAudioURL = finalURL
+        lastSession = session
         status = "Recording saved: \(finalURL.lastPathComponent)"
         return finalURL
     }
@@ -87,6 +101,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
         writer = nil
         writerInput = nil
         writerStarted = false
+        currentSession = nil
         micURL = nil
         systemURL = nil
         currentFolderURL = nil
@@ -121,10 +136,11 @@ final class MeetingRecorder: NSObject, ObservableObject {
     private func finishSystemWriter() async throws -> URL? {
         guard let writer, let systemURL else { return nil }
         writerInput?.markAsFinished()
+        let writerBox = AssetWriterBox(writer)
         return try await withCheckedThrowingContinuation { continuation in
-            writer.finishWriting {
-                if writer.status == .failed {
-                    continuation.resume(throwing: writer.error ?? RecorderError.assetWriterFailed)
+            writerBox.writer.finishWriting {
+                if writerBox.writer.status == .failed {
+                    continuation.resume(throwing: writerBox.writer.error ?? RecorderError.assetWriterFailed)
                 } else {
                     continuation.resume(returning: systemURL)
                 }
@@ -145,24 +161,6 @@ final class MeetingRecorder: NSObject, ObservableObject {
         if !CGPreflightScreenCaptureAccess() {
             _ = CGRequestScreenCaptureAccess()
         }
-    }
-
-    private static func createRecordingFolder() throws -> URL {
-        let folder = recordingsBaseFolder().appendingPathComponent(Self.timestamp(), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
-    }
-
-    private static func recordingsBaseFolder() -> URL {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
-        return documents.appendingPathComponent("MeetingScribe Recordings", isDirectory: true)
-    }
-
-    private static func timestamp() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        return formatter.string(from: Date())
     }
 }
 
