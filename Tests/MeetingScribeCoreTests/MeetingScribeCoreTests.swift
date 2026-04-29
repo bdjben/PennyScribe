@@ -71,14 +71,37 @@ final class MeetingScribeCoreTests: XCTestCase {
         XCTAssertFalse(tracks.isEmpty)
     }
 
+    func testAudioFileSinkWritesBuffersWithoutMainActorState() throws {
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let cafURL = folder.appendingPathComponent("sink.caf")
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+        let sink = try AudioFileSink(url: cafURL, settings: format.settings)
+        let buffer = Self.silentBuffer(format: format)
+
+        try DispatchQueue(label: "MeetingScribeTests.realtime-like-queue").sync {
+            try sink.write(buffer)
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cafURL.path))
+        XCTAssertNil(sink.lastError)
+    }
+
     private static func writeSilentCAF(to url: URL) throws {
         let sampleRate = 44_100.0
         let channels: AVAudioChannelCount = 1
         let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels)!
         let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = Self.silentBuffer(format: format)
+        try file.write(from: buffer)
+    }
+
+    private static func silentBuffer(format: AVAudioFormat) -> AVAudioPCMBuffer {
         let frameCount: AVAudioFrameCount = 4096
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount)!
         buffer.frameLength = frameCount
-        try file.write(from: buffer)
+        return buffer
     }
 }

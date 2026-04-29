@@ -13,7 +13,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
     @Published private(set) var currentFolderURL: URL?
 
     private let engine = AVAudioEngine()
-    private var micFile: AVAudioFile?
+    private var microphoneSink: AudioFileSink?
     private var micURL: URL?
     nonisolated(unsafe) private var systemURL: URL?
     private var stream: SCStream?
@@ -60,7 +60,8 @@ final class MeetingRecorder: NSObject, ObservableObject {
 
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        micFile = nil
+        let stoppedMicrophoneSink = microphoneSink
+        microphoneSink = nil
 
         if let stream {
             try? await stream.stopCapture()
@@ -68,6 +69,9 @@ final class MeetingRecorder: NSObject, ObservableObject {
         }
 
         let systemFinishedURL = try await finishSystemWriter()
+        if let error = stoppedMicrophoneSink?.lastError {
+            throw RecorderError.microphoneWriteFailed(error.localizedDescription)
+        }
         let finalURL = (currentFolderURL ?? Self.recordingsBaseFolder()).appendingPathComponent("meeting-mixed.m4a")
         status = "Mixing microphone + system tracks…"
         try await AudioMixer.mix(microphoneURL: micURL, systemURL: systemFinishedURL, outputURL: finalURL)
@@ -79,7 +83,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
     private func cleanupPartialRecording() async {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        micFile = nil
+        microphoneSink = nil
         if let stream {
             try? await stream.stopCapture()
             self.stream = nil
@@ -98,14 +102,10 @@ final class MeetingRecorder: NSObject, ObservableObject {
     private func startMicrophone(to url: URL) throws {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        micFile = try AVAudioFile(forWriting: url, settings: format.settings)
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-            guard let self else { return }
-            do {
-                try self.micFile?.write(from: buffer)
-            } catch {
-                Task { @MainActor in self.status = "Microphone write failed: \(error.localizedDescription)" }
-            }
+        let sink = try AudioFileSink(url: url, settings: format.settings)
+        microphoneSink = sink
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
+            try? sink.write(buffer)
         }
         engine.prepare()
         try engine.start()
@@ -231,6 +231,7 @@ extension MeetingRecorder: SCStreamOutput {
 enum RecorderError: LocalizedError {
     case notRecording
     case microphonePermissionDenied
+    case microphoneWriteFailed(String)
     case screenRecordingPermissionLikelyDenied
     case noDisplay
     case assetWriterFailed
@@ -239,6 +240,7 @@ enum RecorderError: LocalizedError {
         switch self {
         case .notRecording: "No recording is currently active."
         case .microphonePermissionDenied: "Microphone permission was denied. Enable it in System Settings → Privacy & Security → Microphone."
+        case let .microphoneWriteFailed(message): "Microphone recording failed: \(message)"
         case .screenRecordingPermissionLikelyDenied: "Screen/system-audio capture permission is missing. Enable Screen & System Audio Recording for MeetingScribe in System Settings."
         case .noDisplay: "No display was available for ScreenCaptureKit system-audio capture."
         case .assetWriterFailed: "The system-audio writer failed."
