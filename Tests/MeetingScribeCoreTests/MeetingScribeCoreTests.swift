@@ -160,6 +160,7 @@ final class MeetingScribeCoreTests: XCTestCase {
         XCTAssertTrue(contentSource.contains("Text(\"PennyScribe\")"))
         XCTAssertTrue(contentSource.contains("Choose Audio/Video"))
         XCTAssertTrue(buildScript.contains("PRODUCT = \"PennyScribe\""))
+        XCTAssertTrue(buildScript.contains("VERSION = \"1.0\""))
         XCTAssertTrue(buildScript.contains("PennyScribe.icns"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("assets/PennyScribe.icns").path))
     }

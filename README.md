@@ -1,18 +1,31 @@
 # PennyScribe
 
-PennyScribe is a native macOS app that records microphone audio plus Mac system audio, or imports an existing audio/video file, then transcribes with `gpt-4o-transcribe-diarize` and creates a detailed meeting summary using one of:
+PennyScribe is a native macOS app for recording or importing meetings, transcribing them with OpenAI diarization, and producing detailed meeting summaries.
 
-- GPT-5.4-mini
-- GPT-5.4
-- GPT-5.5
+It can:
 
-The name is a nod to cheap BackgroundL/API usage: pennies for transcripts and summaries.
+- Record microphone audio plus Mac system audio, including audio from apps like Zoom.
+- Import existing audio/video files for transcription.
+- Store multiple OpenAI API keys securely in macOS Keychain.
+- Transcribe with `gpt-4o-transcribe-diarize` using `chunking_strategy=auto`.
+- Summarize with a selectable model: GPT-5.4-mini, GPT-5.4, or GPT-5.5.
+- Save timestamped transcripts and summaries locally so past meetings can be reloaded.
+
+The name is a nod to cheap API usage: pennies for transcripts and summaries.
+
+## Release
+
+Current release: v1.0
+
+The recommended Mac installer is the signed, notarized, stapled DMG from the GitHub release:
+
+`PennyScribe-macOS.dmg`
 
 ## Install
 
-Open `dist/PennyScribe-macOS.dmg`, drag `PennyScribe.app` to Applications, then launch it.
+Open `PennyScribe-macOS.dmg`, drag `PennyScribe.app` to Applications, then launch it.
 
-The current DMG is Developer ID signed, notarized, and stapled.
+The release DMG is Developer ID signed, notarized, and stapled.
 
 ## First run permissions
 
@@ -25,7 +38,7 @@ If recording fails the first time, open System Settings → Privacy & Security a
 
 ## API keys
 
-The app can store multiple OpenAI API keys. Key labels are stored in app preferences; the key secrets are stored in macOS Keychain. Select the key you want before transcription/summarization.
+The app can store multiple OpenAI API keys. Key labels are stored in app preferences; key secrets are stored in macOS Keychain. Select the key you want before transcription/summarization.
 
 ## Recording or uploading media
 
@@ -36,6 +49,27 @@ Use either:
 
 Imported media is copied into a timestamped PennyScribe session folder before transcription so the transcript, summary, and source file stay together.
 
+## Local storage
+
+Audio, imported media, transcripts, and summaries are stored locally under:
+
+`~/Documents/PennyScribe Recordings/`
+
+Each meeting folder and generated file is timestamped, for example:
+
+- `PennyScribe-2026-04-30-013000-mixed.m4a`
+- `PennyScribe-2026-04-30-013000-transcript.txt`
+- `PennyScribe-2026-04-30-013000-summary.md`
+
+Completed transcripts and summaries can be reloaded from the Past Meetings section in the app sidebar.
+
+## Privacy notes
+
+- Recordings and imported media are stored locally before transcription.
+- Transcription sends the selected audio/video or mixed recording to OpenAI using the selected API key.
+- Summarization sends the transcript to OpenAI using the selected API key.
+- API key secrets are stored in macOS Keychain, not plaintext app preferences.
+
 ## Build locally
 
 ```bash
@@ -44,11 +78,3 @@ python3 scripts/build_macos_app.py --sign-identity '[REDACTED]'
 xcrun notarytool submit dist/PennyScribe-macOS.dmg --keychain-profile [REDACTED] --wait
 xcrun stapler staple dist/PennyScribe-macOS.dmg
 ```
-
-## Notes
-
-- Audio and imported media are stored locally first under `~/Documents/PennyScribe Recordings/`.
-- Each meeting folder and generated file is timestamped, e.g. `PennyScribe-2026-04-30-013000-mixed.m4a`.
-- Completed transcripts and summaries are saved next to the mixed audio/imported source as timestamped `.txt` and `.md` files and can be reloaded from the Past Meetings section in the app sidebar.
-- Transcription and summarization send the selected audio/video or mixed recording/transcript to OpenAI using the selected API key.
-- The app sends `gpt-4o-transcribe-diarize` with `chunking_strategy=auto` to the OpenAI audio transcription endpoint and sends the selected GPT model ID to the Responses API.
