@@ -9,7 +9,7 @@ from pathlib import Path
 
 PRODUCT = "PennyScribe"
 BUNDLE_ID = "studio.bdjben.pennyscribe"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DMG_NAME = "PennyScribe-macOS.dmg"
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
