@@ -13,6 +13,10 @@ It can:
 
 The name is a nod to cheap API usage: pennies for transcripts and summaries.
 
+## Screenshot
+
+![PennyScribe app window](docs/pennyscribe-screenshot.png)
+
 ## Release
 
 Current release: v1.0
