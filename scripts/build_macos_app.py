@@ -7,13 +7,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
-PRODUCT = "MeetingScribe"
-BUNDLE_ID = "studio.bdjben.meetingscribe"
-VERSION = "0.1.3"
-DMG_NAME = "MeetingScribe-macOS.dmg"
+PRODUCT = "PennyScribe"
+BUNDLE_ID = "studio.bdjben.pennyscribe"
+VERSION = "0.2.0"
+DMG_NAME = "PennyScribe-macOS.dmg"
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 BUILD = ROOT / ".build" / "arm64-apple-macosx" / "release"
+ICON = ROOT / "assets" / "PennyScribe.icns"
 
 
 def run(cmd, **kwargs):
@@ -37,6 +38,7 @@ def build_app(sign_identity: str):
     (app / "Contents" / "Resources").mkdir(parents=True)
 
     shutil.copy2(BUILD / PRODUCT, app / "Contents" / "MacOS" / PRODUCT)
+    shutil.copy2(ICON, app / "Contents" / "Resources" / "PennyScribe.icns")
 
     write_plist(app / "Contents" / "Info.plist", {
         "CFBundleDevelopmentRegion": "en",
@@ -45,18 +47,19 @@ def build_app(sign_identity: str):
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": PRODUCT,
         "CFBundleDisplayName": PRODUCT,
+        "CFBundleIconFile": "PennyScribe.icns",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION,
         "LSMinimumSystemVersion": "14.0",
         "LSApplicationCategoryType": "public.app-category.productivity",
         "NSHighResolutionCapable": True,
-        "NSMicrophoneUsageDescription": "MeetingScribe records your microphone so it can include your side of a meeting in the transcript.",
-        "NSScreenCaptureUsageDescription": "MeetingScribe records Mac system audio, such as audio from Zoom, using ScreenCaptureKit.",
-        "NSAppleEventsUsageDescription": "MeetingScribe does not automate other apps, but macOS may display this string for system integrations."
+        "NSMicrophoneUsageDescription": "PennyScribe records your microphone so it can include your side of a meeting in the transcript.",
+        "NSScreenCaptureUsageDescription": "PennyScribe records Mac system audio, such as audio from Zoom, using ScreenCaptureKit.",
+        "NSAppleEventsUsageDescription": "PennyScribe does not automate other apps, but macOS may display this string for system integrations."
     })
 
-    entitlements = DIST / "MeetingScribe.entitlements"
+    entitlements = DIST / "PennyScribe.entitlements"
     write_plist(entitlements, {
         "com.apple.security.device.audio-input": True,
         "com.apple.security.cs.disable-library-validation": True,
@@ -86,8 +89,8 @@ def build_dmg(app: Path, sign_identity: str):
     shutil.copytree(app, staging / app.name, symlinks=True)
     (staging / "Applications").symlink_to("/Applications")
     (staging / "README.txt").write_text(
-        "Drag MeetingScribe.app onto Applications.\n\n"
-        "First launch may require right-clicking MeetingScribe.app and choosing Open.\n"
+        "Drag PennyScribe.app onto Applications.\n\n"
+        "First launch may require right-clicking PennyScribe.app and choosing Open.\n"
         "Grant Microphone and Screen & System Audio Recording permissions when macOS asks.\n",
         encoding="utf-8",
     )

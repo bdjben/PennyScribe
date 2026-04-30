@@ -35,6 +35,16 @@ public struct RecordingOutputs: Equatable, Sendable {
     }
 }
 
+public struct ImportedMediaSession: Equatable, Sendable {
+    public let session: RecordingSession
+    public let mediaURL: URL
+
+    public init(session: RecordingSession, mediaURL: URL) {
+        self.session = session
+        self.mediaURL = mediaURL
+    }
+}
+
 public enum RecordingSessionStoreError: LocalizedError, Equatable {
     case missingOutputFile(String)
 
@@ -50,7 +60,7 @@ public enum RecordingSessionStore {
     public static func defaultBaseFolder() -> URL {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
-        return documents.appendingPathComponent("MeetingScribe Recordings", isDirectory: true)
+        return documents.appendingPathComponent("PennyScribe Recordings", isDirectory: true)
     }
 
     public static func timestampString(for date: Date = Date(), timeZone: TimeZone = .current) -> String {
@@ -62,7 +72,7 @@ public enum RecordingSessionStore {
     }
 
     public static func baseName(for date: Date = Date(), timeZone: TimeZone = .current) -> String {
-        "MeetingScribe-\(timestampString(for: date, timeZone: timeZone))"
+        "PennyScribe-\(timestampString(for: date, timeZone: timeZone))"
     }
 
     public static func createSessionFolder(
@@ -82,6 +92,27 @@ public enum RecordingSessionStore {
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return RecordingSession(baseName: candidateBaseName, folderURL: folder, createdAt: date)
+    }
+
+    public static func importMedia(
+        fileURL: URL,
+        baseFolder: URL = defaultBaseFolder(),
+        date: Date = Date(),
+        timeZone: TimeZone = .current
+    ) throws -> ImportedMediaSession {
+        let session = try createSessionFolder(baseFolder: baseFolder, date: date, timeZone: timeZone)
+        do {
+            let sourceExtension = fileURL.pathExtension.isEmpty ? "media" : fileURL.pathExtension.lowercased()
+            let copiedURL = session.folderURL.appendingPathComponent("\(session.baseName)-source.\(sourceExtension)")
+            if FileManager.default.fileExists(atPath: copiedURL.path) {
+                try FileManager.default.removeItem(at: copiedURL)
+            }
+            try FileManager.default.copyItem(at: fileURL, to: copiedURL)
+            return ImportedMediaSession(session: session, mediaURL: copiedURL)
+        } catch {
+            try? FileManager.default.removeItem(at: session.folderURL)
+            throw error
+        }
     }
 
     public static func saveOutputs(transcript: String, summary: String, for session: RecordingSession) throws {

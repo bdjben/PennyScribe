@@ -29,7 +29,7 @@ final class MeetingRecorder: NSObject, ObservableObject {
     nonisolated(unsafe) private var writer: AVAssetWriter?
     nonisolated(unsafe) private var writerInput: AVAssetWriterInput?
     nonisolated(unsafe) private var writerStarted = false
-    private let systemAudioQueue = DispatchQueue(label: "MeetingScribe.system-audio")
+    private let systemAudioQueue = DispatchQueue(label: "PennyScribe.system-audio")
 
     func start() async throws {
         guard !isRecording, !isBusy else { return }
@@ -221,7 +221,7 @@ enum RecorderError: LocalizedError {
         case .notRecording: "No recording is currently active."
         case .microphonePermissionDenied: "Microphone permission was denied. Enable it in System Settings → Privacy & Security → Microphone."
         case let .microphoneWriteFailed(message): "Microphone recording failed: \(message)"
-        case .screenRecordingPermissionLikelyDenied: "Screen/system-audio capture permission is missing. Enable Screen & System Audio Recording for MeetingScribe in System Settings."
+        case .screenRecordingPermissionLikelyDenied: "Screen/system-audio capture permission is missing. Enable Screen & System Audio Recording for PennyScribe in System Settings."
         case .noDisplay: "No display was available for ScreenCaptureKit system-audio capture."
         case .assetWriterFailed: "The system-audio writer failed."
         }

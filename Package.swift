@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "MeetingScribe",
+    name: "PennyScribe",
     platforms: [
         .macOS(.v14)
     ],
     products: [
         .library(name: "MeetingScribeCore", targets: ["MeetingScribeCore"]),
-        .executable(name: "MeetingScribe", targets: ["MeetingScribe"])
+        .executable(name: "PennyScribe", targets: ["PennyScribe"])
     ],
     targets: [
         .target(
@@ -18,8 +18,9 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "MeetingScribe",
+            name: "PennyScribe",
             dependencies: ["MeetingScribeCore"],
+            path: "Sources/MeetingScribe",
             swiftSettings: [
                 .enableUpcomingFeature("ExistentialAny")
             ]

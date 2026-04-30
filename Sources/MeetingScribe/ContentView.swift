@@ -1,6 +1,7 @@
 import AppKit
 import MeetingScribeCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var keyStore: APIKeyStore
@@ -16,6 +17,9 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var sessions: [RecordingSession] = []
     @State private var selectedSessionID: String?
+    @State private var selectedInputURL: URL?
+    @State private var selectedInputSession: RecordingSession?
+    @State private var selectedInputDescription = "No recording or uploaded media selected yet."
 
     var body: some View {
         NavigationSplitView {
@@ -145,9 +149,9 @@ struct ContentView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("MeetingScribe")
+                Text("PennyScribe")
                     .font(.largeTitle.bold())
-                Text("Record microphone + Mac system audio, transcribe with gpt-4o-transcribe-diarize, then summarize with your selected GPT model.")
+                Text("Record microphone + Mac system audio or upload audio/video, transcribe with gpt-4o-transcribe-diarize, then summarize with your selected GPT model.")
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -181,11 +185,18 @@ struct ContentView: View {
                     .disabled(!recorder.isRecording || recorder.isBusy)
 
                     Button {
+                        chooseMediaFile()
+                    } label: {
+                        Label("Choose Audio/Video", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(isWorking || recorder.isRecording || recorder.isBusy)
+
+                    Button {
                         Task { await transcribeAndSummarize() }
                     } label: {
                         Label("Transcribe + Summarize", systemImage: "sparkles")
                     }
-                    .disabled(recorder.lastMixedAudioURL == nil || keyStore.selectedProfileID == nil || isWorking || recorder.isRecording || recorder.isBusy)
+                    .disabled(selectedInputURL == nil || keyStore.selectedProfileID == nil || isWorking || recorder.isRecording || recorder.isBusy)
 
                     if isWorking {
                         ProgressView()
@@ -198,6 +209,11 @@ struct ContentView: View {
                     .textSelection(.enabled)
                 Text(workflowStatus)
                     .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+
+                Text(selectedInputDescription)
+                    .font(.footnote.monospaced())
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
 
@@ -292,8 +308,38 @@ struct ContentView: View {
         }
     }
 
+    private func chooseMediaFile() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Audio or Video to Transcribe"
+        panel.prompt = "Choose"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio, .movie, .mpeg4Movie, .quickTimeMovie]
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let imported = try RecordingSessionStore.importMedia(fileURL: url)
+            selectedInputURL = imported.mediaURL
+            selectedInputSession = imported.session
+            selectedSessionID = imported.session.id
+            transcript = ""
+            summary = ""
+            refreshSessions()
+            workflowStatus = "Selected uploaded media for transcription: \(imported.mediaURL.lastPathComponent)"
+            selectedInputDescription = "Selected input: \(imported.mediaURL.path)"
+            errorMessage = nil
+        } catch {
+            errorMessage = "Could not import selected media: \(error.localizedDescription)"
+            workflowStatus = "Media import failed."
+        }
+    }
+
     private func startRecording() async {
         errorMessage = nil
+        selectedInputURL = nil
+        selectedInputSession = nil
+        selectedInputDescription = "Recording in progress…"
         do {
             try await recorder.start()
             workflowStatus = "Recording started. macOS may ask for Microphone and Screen & System Audio Recording permissions."
@@ -307,6 +353,12 @@ struct ContentView: View {
         errorMessage = nil
         do {
             let url = try await recorder.stop()
+            selectedInputURL = url
+            selectedInputSession = recorder.lastSession
+            selectedInputDescription = "Selected input: \(url.path)"
+            if let session = recorder.lastSession {
+                selectedSessionID = session.id
+            }
             refreshSessions()
             workflowStatus = "Saved mixed audio: \(url.path)"
         } catch {
@@ -316,7 +368,7 @@ struct ContentView: View {
     }
 
     private func transcribeAndSummarize() async {
-        guard let audioURL = recorder.lastMixedAudioURL else { return }
+        guard let audioURL = selectedInputURL else { return }
         do {
             guard let key = try keyStore.apiKeyForSelectedProfile() else {
                 errorMessage = "Select an OpenAI API key first."
@@ -333,7 +385,8 @@ struct ContentView: View {
             transcript = transcription.detailText
             workflowStatus = "Transcription complete. Summarizing with \(model.displayName)…"
             summary = try await apiClient.summarize(transcript: transcription.detailText, model: model, apiKey: key)
-            if let session = recorder.lastSession {
+            let outputSession = selectedInputSession ?? recorder.lastSession
+            if let session = outputSession {
                 try RecordingSessionStore.saveOutputs(transcript: transcript, summary: summary, for: session)
                 selectedSessionID = session.id
             }

@@ -46,11 +46,11 @@ final class MeetingScribeCoreTests: XCTestCase {
 
         let session = try RecordingSessionStore.createSessionFolder(baseFolder: baseFolder, date: date, timeZone: TimeZone(secondsFromGMT: 0)!)
 
-        XCTAssertEqual(session.baseName, "MeetingScribe-2026-03-31-234209")
-        XCTAssertEqual(session.folderURL.lastPathComponent, "MeetingScribe-2026-03-31-234209")
-        XCTAssertEqual(session.microphoneURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-microphone.caf")
-        XCTAssertEqual(session.systemAudioURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-system.m4a")
-        XCTAssertEqual(session.mixedAudioURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-mixed.m4a")
+        XCTAssertEqual(session.baseName, "PennyScribe-2026-03-31-234209")
+        XCTAssertEqual(session.folderURL.lastPathComponent, "PennyScribe-2026-03-31-234209")
+        XCTAssertEqual(session.microphoneURL.lastPathComponent, "PennyScribe-2026-03-31-234209-microphone.caf")
+        XCTAssertEqual(session.systemAudioURL.lastPathComponent, "PennyScribe-2026-03-31-234209-system.m4a")
+        XCTAssertEqual(session.mixedAudioURL.lastPathComponent, "PennyScribe-2026-03-31-234209-mixed.m4a")
         XCTAssertTrue(FileManager.default.fileExists(atPath: session.folderURL.path))
     }
 
@@ -66,9 +66,9 @@ final class MeetingScribeCoreTests: XCTestCase {
 
         XCTAssertEqual(outputs.transcript, "Speaker 1: hello")
         XCTAssertEqual(outputs.summary, "# Summary")
-        XCTAssertEqual(session.transcriptURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-transcript.txt")
-        XCTAssertEqual(session.summaryURL.lastPathComponent, "MeetingScribe-2026-03-31-234209-summary.md")
-        XCTAssertEqual(sessions.map(\.baseName), ["MeetingScribe-2026-03-31-234209"])
+        XCTAssertEqual(session.transcriptURL.lastPathComponent, "PennyScribe-2026-03-31-234209-transcript.txt")
+        XCTAssertEqual(session.summaryURL.lastPathComponent, "PennyScribe-2026-03-31-234209-summary.md")
+        XCTAssertEqual(sessions.map(\.baseName), ["PennyScribe-2026-03-31-234209"])
     }
 
     func testRecordingSessionStoreThrowsWhenSavedOutputsAreMissing() throws {
@@ -113,6 +113,55 @@ final class MeetingScribeCoreTests: XCTestCase {
         XCTAssertEqual(sessions.map(\.baseName), ["2026-03-31-234209"])
         XCTAssertEqual(outputs.transcript, "legacy transcript")
         XCTAssertEqual(outputs.summary, "legacy summary")
+    }
+
+    func testUploadedAudioAndVideoContentTypesAreSupported() {
+        XCTAssertEqual(OpenAIClient.contentType(for: URL(fileURLWithPath: "/tmp/clip.mp4")), "video/mp4")
+        XCTAssertEqual(OpenAIClient.contentType(for: URL(fileURLWithPath: "/tmp/clip.mov")), "video/quicktime")
+        XCTAssertEqual(OpenAIClient.contentType(for: URL(fileURLWithPath: "/tmp/clip.webm")), "video/webm")
+        XCTAssertEqual(OpenAIClient.contentType(for: URL(fileURLWithPath: "/tmp/audio.m4a")), "audio/mp4")
+        XCTAssertEqual(OpenAIClient.contentType(for: URL(fileURLWithPath: "/tmp/audio.wav")), "audio/wav")
+    }
+
+    func testImportMediaCopiesAudioOrVideoIntoTimestampedPennyScribeSession() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let source = baseFolder.appendingPathComponent("input files", isDirectory: true).appendingPathComponent("zoom-call.mp4")
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+        try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("video".utf8).write(to: source)
+
+        let imported = try RecordingSessionStore.importMedia(fileURL: source, baseFolder: baseFolder, date: Date(timeIntervalSince1970: 1_775_000_529), timeZone: TimeZone(secondsFromGMT: 0)!)
+
+        XCTAssertEqual(imported.session.baseName, "PennyScribe-2026-03-31-234209")
+        XCTAssertEqual(imported.mediaURL.lastPathComponent, "PennyScribe-2026-03-31-234209-source.mp4")
+        XCTAssertEqual(try Data(contentsOf: imported.mediaURL), Data("video".utf8))
+    }
+
+    func testImportMediaCleansUpTimestampedSessionIfCopyFails() throws {
+        let baseFolder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let missingSource = baseFolder.appendingPathComponent("missing.mp4")
+        defer { try? FileManager.default.removeItem(at: baseFolder) }
+
+        XCTAssertThrowsError(try RecordingSessionStore.importMedia(fileURL: missingSource, baseFolder: baseFolder, date: Date(timeIntervalSince1970: 1_775_000_529), timeZone: TimeZone(secondsFromGMT: 0)!))
+        let remainingSessions = try RecordingSessionStore.listRecordingSessions(baseFolder: baseFolder)
+        XCTAssertEqual(remainingSessions, [])
+    }
+
+    func testPennyScribeBrandingPackagingAndIconContract() throws {
+        let packageSource = try Self.projectFile("Package.swift")
+        let appSource = try Self.projectFile("Sources/MeetingScribe/MeetingScribeApp.swift")
+        let contentSource = try Self.projectFile("Sources/MeetingScribe/ContentView.swift")
+        let buildScript = try Self.projectFile("scripts/build_macos_app.py")
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+
+        XCTAssertTrue(packageSource.contains("name: \"PennyScribe\""))
+        XCTAssertTrue(packageSource.contains(".executable(name: \"PennyScribe\""))
+        XCTAssertTrue(appSource.contains("WindowGroup(\"PennyScribe\")"))
+        XCTAssertTrue(contentSource.contains("Text(\"PennyScribe\")"))
+        XCTAssertTrue(contentSource.contains("Choose Audio/Video"))
+        XCTAssertTrue(buildScript.contains("PRODUCT = \"PennyScribe\""))
+        XCTAssertTrue(buildScript.contains("PennyScribe.icns"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("assets/PennyScribe.icns").path))
     }
 
     func testTranscriptionParserAcceptsOutputTextAndSegments() throws {

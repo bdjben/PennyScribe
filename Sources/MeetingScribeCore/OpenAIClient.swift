@@ -98,8 +98,14 @@ public final class OpenAIClient: @unchecked Sendable {
     public static func contentType(for url: URL) -> String {
         switch url.pathExtension.lowercased() {
         case "mp3": return "audio/mpeg"
-        case "m4a", "mp4": return "audio/mp4"
+        case "m4a": return "audio/mp4"
+        case "mp4", "m4v": return "video/mp4"
+        case "mov", "qt": return "video/quicktime"
+        case "webm": return "video/webm"
         case "wav": return "audio/wav"
+        case "flac": return "audio/flac"
+        case "ogg", "oga": return "audio/ogg"
+        case "mpeg", "mpga": return "audio/mpeg"
         case "caf": return "audio/x-caf"
         default: return "application/octet-stream"
         }
